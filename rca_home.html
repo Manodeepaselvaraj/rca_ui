@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Root Cause Analysis</title>
+  <link rel="icon" type="image/x-icon" href="{{url_for('static', filename='/img/favicon.ico')}}">
+  <link href="{{url_for('static', filename='/css/bootstrap.min.css')}}" rel="stylesheet"
+    integrity="sha384-EVSTQN3/azprG1Anm3QDgpJLIm9Nao0Yz1ztcQTwFspd3yD65VohhpuuCOmLASjC" crossorigin="anonymous">
+  <script src="{{url_for('static', filename='/js/bootstrap.min.js')}}"
+    integrity="sha384-Atwg2Pkwv9vp0ygtn1JAojH0nYbwNJLPhwyoVbhoPwBhjQPR5VtM2+xf0Uwh9KtT" crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="{{url_for('static', filename='/css/w3.css')}}">
+  <link rel="stylesheet" href="{{url_for('static', filename='/css/custom.css')}}">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/axios/0.21.1/axios.min.js"></script>
+  <style>
+    /* Navigation — matches base.html */
+    .navigation { top:0; left:0; width:100%; height:70px; background:#FFFFFF 0% 0% no-repeat padding-box; box-shadow:0px 3px 6px #00000029; opacity:1; }
+    .logo { width:13%; height:45px; }
+    .navbar-nav>li>.dropdown-menu { background:#F2F8FF 0% 0% no-repeat padding-box; box-shadow:0px 3px 6px #00000029; opacity:1; }
+    /* Footer — matches base.html */
+    .footer { position:fixed; bottom:0; width:99.95%; height:40px; background:#707070 0% 0% no-repeat padding-box !important; }
+    body { background:linear-gradient(to right,#f8f9fa,#e9ecef); font-family:'Roboto',Arial,sans-serif; color:#333; margin:0; padding:0; }
+    .container { background:#fff; border-radius:10px; padding:30px; box-shadow:0 4px 8px rgba(0,0,0,.1); animation:fadeIn 1s ease-in-out; margin-bottom:60px; }
+    h2 { font-size:2rem; font-weight:700; color:#0056b3; text-transform:uppercase; text-align:center; margin-bottom:30px; }
+    .form-group label { font-weight:500; color:#555; margin-bottom:5px; }
+    .form-control { border:1px solid #ced4da; border-radius:6px; padding:8px; transition:border-color .3s,box-shadow .3s; }
+    .form-control:focus { border-color:#007bff; box-shadow:0 0 8px rgba(0,123,255,.25); }
+    #filterButton { background:linear-gradient(to right,#007bff,#0056b3); border:none; color:#fff; font-size:1rem; padding:10px 20px; border-radius:5px; text-transform:uppercase; transition:background .3s,transform .2s; box-shadow:0 4px 6px rgba(0,0,0,.15); }
+    #filterButton:hover { background:linear-gradient(to right,#0056b3,#003f75); transform:translateY(-2px); }
+    #filterButton:disabled { opacity:.7; cursor:wait; transform:none; }
+    #downloadButton { background:linear-gradient(to right,#28a745,#1e7e34); border:none; color:#fff; font-size:1rem; padding:10px 20px; border-radius:5px; text-transform:uppercase; transition:background .3s,transform .2s; box-shadow:0 4px 6px rgba(0,0,0,.15); display:none; }
+    #downloadButton:hover { background:linear-gradient(to right,#1e7e34,#155724); transform:translateY(-2px); }
+    #downloadButton:disabled { opacity:.7; cursor:wait; transform:none; }
+    #statusMessage { display:none; margin-top:16px; padding:12px 16px; border-radius:6px; font-weight:500; }
+    #statusMessage.info  { display:block; background:#e7f3ff; color:#0c5460; }
+    #statusMessage.error { display:block; background:#f8d7da; color:#721c24; }
+    /* Phase progress */
+    #phaseStatus { display:none; margin-top:10px; }
+    #phaseStatus .phase-line { font-size:.92rem; color:#555; margin-bottom:4px; }
+    #phaseStatus .phase-line strong { color:#0056b3; }
+    /* Bootstrap 5 dropped .form-row — restore flex layout */
+    .form-row { display:flex; flex-wrap:wrap; margin-right:-8px; margin-left:-8px; }
+    .form-row > .col-md-4 { flex:0 0 33.3333%; max-width:33.3333%; padding-right:8px; padding-left:8px; box-sizing:border-box; }
+    @media(max-width:992px) { .form-row>.col-md-4 { flex:0 0 50%; max-width:50%; } }
+    .table-wrapper { overflow-x:auto; margin-top:20px; }
+    table { width:100%; border-collapse:collapse; min-width:900px; animation:slideUp .7s ease-in-out; }
+    table th { background:#007bff !important; color:#dfd6d6 !important; text-transform:uppercase; font-weight:700; padding:12px 10px; border:1px solid #0056b3; text-align:center; }
+    table td { background:#fff; color:#333; padding:10px 8px; border:1px solid #dee2e6; vertical-align:middle; text-align:center; font-size:.9rem; }
+    table td.td-reason { text-align:center; max-width:340px; word-break:break-word; }
+    table td.td-feedback { min-width:200px; text-align:center; vertical-align:middle; }
+    table tbody tr:nth-child(even) td { background:#f8f9fa; }
+    table tbody tr:hover td { background:#e8f0fe; }
+    /* Feedback */
+    .feedback-buttons { display:flex; justify-content:center; gap:6px; }
+    .feedback-correction { text-align:left; }
+    .feedback-correction select.is-invalid,
+    .feedback-correction textarea.is-invalid { border-color:#dc3545; box-shadow:0 0 0 .2rem rgba(220,53,69,.25); }
+    .feedback-done { color:#155724; font-weight:500; font-size:.85rem; }
+    @keyframes fadeIn  { from{opacity:0;transform:translateY(-30px)} to{opacity:1;transform:translateY(0)} }
+    @keyframes slideUp { from{opacity:0;transform:translateY(20px)}  to{opacity:1;transform:translateY(0)} }
+    @media(max-width:768px) { .form-row>.col-md-4 { flex:0 0 100%; max-width:100%; } #filterButton{width:100%} }
+  </style>
+</head>
+
+<body>
+  <nav class="navbar navbar-expand-lg navbar-light bg-light navigation">
+    <div class="container-fluid">
+      <img src="{{url_for('static', filename='/img/Logo.png')}}" class="logo">
+      <div class="collapse navbar-collapse" id="navbarNavDropdown">
+        <ul class="navbar-nav ms-auto">
+          <li class="nav-item">
+            <a class="nav-link" aria-current="page" href="{{url_for('main')}}" style="font: normal normal normal 16px/20px Graphik !important; color: #000000;">Home</a>
+          </li>
+          <li class="nav-item dropdown">
+            <a class="nav-link dropdown-toggle" href="#" id="navbarDropdownMenuLink" role="button"
+                data-bs-toggle="dropdown" aria-expanded="false"
+                style="font: normal normal normal 16px/20px Graphik !important;color: #000000;">
+              Q2C
+            </a>
+            <ul class="dropdown-menu" aria-labelledby="navbarDropdownMenuLink" style="left: -100px !important;top: 47px;">
+              <li><a class="dropdown-item" href="{{url_for('UserStoryGenerator')}}" style="font: normal normal normal 16px/20px Graphik !important; color: #000000;">User Story Generation</a></li>
+              <li><a class="dropdown-item" href="{{url_for('testcase_index')}}" style="font: normal normal normal 16px/20px Graphik !important; color: #000000;">Test Case Generation</a></li>
+              <li><a class="dropdown-item" href="{{url_for('fds_generator')}}" style="font: normal normal normal 16px/20px Graphik !important; color: #000000;">FDS Generation</a></li>
+              <li><a class="dropdown-item" href="{{ request.script_root ~ '/rca_home' if request.script_root else '/rca_home' }}" style="font: normal normal normal 16px/20px Graphik !important; color: #000000;">Root Cause Analysis</a></li>
+            </ul>
+          </li>
+          {%if session.get('Admin') %}
+          <li class="nav-item">
+            <a class="nav-link" aria-current="page" href="{{url_for('audituser')}}" style="font: normal normal normal 16px/20px Graphik !important; color: #000000;">Usage Metrics</a>
+          </li>
+          {%endif%}
+          <li class="nav-item">
+            <a class="dropdown-item" href="{{url_for('logout')}}" style="font: normal normal normal 16px/20px Graphik !important;">
+              <img src="{{url_for('static', filename='/img/logout.png')}}" style="height: 20px;width: 20px;margin-top:5px;">
+            </a>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </nav>
+  <div class="container mt-5">
+    <h2>Root Cause Analysis</h2>
+    <div id="filters" class="form-row"></div>
+    <button id="filterButton" class="btn btn-primary mt-3">Filter Data</button>
+    <button id="downloadButton" class="btn btn-success mt-3 ml-2">&#x2B07; Download Excel</button>
+    <div id="statusMessage"></div>
+    <div id="phaseStatus">
+      <div class="phase-line" id="phase-main"></div>
+      <div class="phase-line" id="phase-count"></div>
+      <div class="phase-line" id="phase-est"></div>
+    </div>
+
+    <div class="table-wrapper">
+      <table class="table table-bordered table-hover" id="resultsTable">
+        <thead><tr id="tableHeaders"></tr></thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <footer class="bg-color-dark-scale-2 border border-right-0 border-left-0 border-bottom-0 border-color-light-3 mt-0">
+    <div class="copyright bg-dark py-3 footer">
+      <div class="text-center">
+        <p class="mb-0 text-3 text-white bg-dark offset-1 float-start" style="margin-left:1rem;">&#169; 2023, Accenture Technology</p>
+      </div>
+      <p class="mb-0 text-2 fontWhite" style="text-align:right;margin-right:1rem;">
+        <img src="{{url_for('static', filename='/img/footer.png')}}" />
+      </p>
+    </div>
+  </footer>
+
+  <script>
+    /* ── Column definitions — matches output_ui.JPG ────────────────── */
+    const DISPLAY_COLUMNS = [
+      { key: 'jira_key',                label: 'Jira Number' },
+      { key: 'existing_root_cause',     label: 'Existing Root Cause' },
+      { key: 'AI_suggested_root_cause', label: 'AI Suggested Root Cause' },
+      { key: 'confidence_score',        label: 'Confidence Score' },
+      { key: 'reason',                  label: 'Reason' },
+    ];
+
+    /* ── State ──────────────────────────────────────────────────────── */
+    const feedbackState = {};   // keyed by jira_key
+    let   ROOT_CAUSE_LABELS = [];
+    let   tableRows         = [];
+
+    /* ── Helpers ────────────────────────────────────────────────────── */
+    function getCurrentUserId()  { return sessionStorage.getItem('rca_user_id')    || 'anonymous'; }
+    function getSessionId()      { return sessionStorage.getItem('rca_session_id') || ''; }
+
+    function showStatus(msg, type='info') {
+      const el = document.getElementById('statusMessage');
+      el.textContent = msg; el.className = type;
+    }
+
+    function confDisplay(score) {
+      /* Plain number as shown in output_ui.JPG — no colour badge */
+      const n = parseInt(score, 10);
+      return (!n || isNaN(n)) ? (score || '—') : String(n);
+    }
+
+    function escHtml(s) {
+      const d = document.createElement('div');
+      d.appendChild(document.createTextNode(s || ''));
+      return d.innerHTML;
+    }
+    function escAttr(s) {
+      return (s || '').replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+    }
+
+    /* ── Init ───────────────────────────────────────────────────────── */
+    async function fetchRootCauseLabels() {
+      try {
+        const resp = await axios.get('/rca_labels');
+        ROOT_CAUSE_LABELS = resp.data.labels || [];
+      } catch (_) {
+        ROOT_CAUSE_LABELS = [
+          'Code error','Configuration Errors','Deployment Misses','DevOps Gap',
+          'Design Gap','Requirement Gap','Feature Enhancement','Interface-Mulesoft',
+          'Interface-CDB','Master Data','Product Gap','Intermittent'
+        ];
+      }
+    }
+
+    async function setupFilters() {
+      /* Predefined display order to match input_ui.JPG:
+         Row 1: Project | Labels | Sprint
+         Row 2: Created_date | Detected_in | Root_cause
+         Row 3: Country | Priority | Status                          */
+      const FILTER_ORDER = [
+        'Project','Labels','Sprint',
+        'Created_date','Detected_in','Root_cause',
+        'Country','Priority','Status',
+      ];
+      let columns = {};
+      try { columns = (await axios.get('/get_columns')).data; } catch(_) {}
+      const container = document.getElementById('filters');
+      container.innerHTML = '';
+
+      // Render in the defined order; fall back to API order for any extras
+      const ordered = [
+        ...FILTER_ORDER.filter(n => columns[n]),
+        ...Object.keys(columns).filter(n => !FILTER_ORDER.includes(n)),
+      ];
+
+      for (const name of ordered) {
+        const meta = columns[name] || {};
+        if (name.toLowerCase().includes('date')) {
+          container.innerHTML += `
+            <div class="form-group col-md-4">
+              <label for="${name}">${name}</label>
+              <input type="date" id="${name}" class="form-control">
+            </div>`;
+        } else {
+          const opts = (meta.values||[]).map(v=>`<option value="${escHtml(v)}">${escHtml(v)}</option>`).join('');
+          container.innerHTML += `
+            <div class="form-group col-md-4">
+              <label for="${name}">${name}</label>
+              <select id="${name}" class="form-control">
+                <option value="">Select</option>${opts}
+              </select>
+            </div>`;
+        }
+      }
+    }
+
+    /* ── Table ──────────────────────────────────────────────────────── */
+    function renderTable(rows) {
+      tableRows = rows;
+      const thead = document.getElementById('tableHeaders');
+      const tbody = document.getElementById('tableBody');
+      thead.innerHTML = '';
+      tbody.innerHTML = '';
+
+      DISPLAY_COLUMNS.forEach(c => {
+        const th = document.createElement('th');
+        th.textContent = c.label;
+        thead.appendChild(th);
+      });
+      const thFb = document.createElement('th');
+      thFb.textContent = 'Feedback';
+      thFb.style.minWidth = '210px';
+      thead.appendChild(thFb);
+
+      rows.forEach(row => {
+        const jira = row['jira_key'] || row['jira_number'] || '';
+        if (!feedbackState[jira]) feedbackState[jira] = { type:null, corrected:'', submitted:false };
+
+        const tr = document.createElement('tr');
+        tr.id = `row-${CSS.escape(jira)}`;
+
+        DISPLAY_COLUMNS.forEach(col => {
+          const td = document.createElement('td');
+          if (col.key === 'confidence_score') {
+            td.textContent = confDisplay(row[col.key]);
+          } else if (col.key === 'jira_key') {
+            const v = row[col.key] || row['jira_number'] || '';
+            td.innerHTML = `<a href="https://globaljira.roche.com/browse/${encodeURIComponent(v)}" target="_blank">${escHtml(v)}</a>`;
+          } else if (col.key === 'reason') {
+            td.className = 'td-reason';
+            td.textContent = row[col.key] || '';
+          } else {
+            td.textContent = row[col.key] == null ? '' : row[col.key];
+          }
+          tr.appendChild(td);
+        });
+
+        const tdFb = document.createElement('td');
+        tdFb.className = 'td-feedback';
+        tdFb.innerHTML = buildFeedbackCell(
+          jira,
+          row['AI_suggested_root_cause'] || '',
+          row['existing_root_cause']     || '',
+          row['root_cause_description']  || '',
+          row['reason']                  || '',
+          String(row['confidence_score'] || '')
+        );
+        tr.appendChild(tdFb);
+        tbody.appendChild(tr);
+      });
+    }
+
+    /* ── Feedback cell ──────────────────────────────────────────────── */
+    function buildFeedbackCell(jira, ai, existingRc, rcDesc, reason, conf) {
+      const st = feedbackState[jira];
+      if (st && st.submitted) {
+        const label = st.type === 'thumbs_up'
+          ? 'AI root cause confirmed'
+          : `Corrected: <strong>${escHtml(st.corrected)}</strong>`;
+        return `<span class="feedback-done">${label}</span>`;
+      }
+      const ej  = escAttr(jira);
+      const ea  = escAttr(ai);
+      const er  = escAttr(reason);
+      const ec  = escAttr(conf);
+      const esc = CSS.escape(jira);
+      const opts = ROOT_CAUSE_LABELS
+        .map(l=>`<option value="${escAttr(l)}">${escHtml(l)}</option>`)
+        .join('');
+
+      return `
+        <div class="feedback-buttons" id="fb-btn-${esc}">
+          <button class="btn btn-sm btn-outline-success" title="AI root cause is correct"
+            onclick="onThumbsUp('${ej}','${ea}','${er}','${ec}')">👍</button>
+          <button class="btn btn-sm btn-outline-danger" title="AI root cause is wrong"
+            onclick="onThumbsDown('${ej}')">👎</button>
+        </div>
+        <div class="feedback-correction mt-2" id="fb-form-${esc}" style="display:none">
+          <small class="text-muted d-block mb-1">Select correct root cause (mandatory):</small>
+          <select class="form-control form-control-sm mb-1" id="fb-sel-${esc}">
+            <option value="">-- Select Root Cause --</option>${opts}
+          </select>
+          <button class="btn btn-sm btn-primary btn-block"
+            onclick="submitThumbsDown('${ej}','${ea}','${er}','${ec}')">&#10004; Save &amp; Submit</button>
+          <button class="btn btn-sm btn-link btn-block mt-0"
+            onclick="cancelCorrection('${ej}')">Cancel</button>
+        </div>`;
+    }
+
+    /* ── Feedback handlers ──────────────────────────────────────────── */
+    async function onThumbsUp(jira, ai, reason, conf) {
+      try {
+        await axios.post('/rca_feedback', {
+          jira_key: jira, ai_suggested_root_cause: ai, confidence_score: conf,
+          reason, feedback_type: 'thumbs_up',
+          user_id: getCurrentUserId(), session_id: getSessionId(),
+        });
+        feedbackState[jira] = { type:'thumbs_up', corrected:'', submitted:true };
+        refreshFeedbackCell(jira);
+      } catch(err) {
+        alert('Failed to record feedback: ' + (err.response?.data?.error || err.message));
+      }
+    }
+
+    function onThumbsDown(jira) {
+      document.getElementById(`fb-btn-${CSS.escape(jira)}`).style.display  = 'none';
+      document.getElementById(`fb-form-${CSS.escape(jira)}`).style.display = 'block';
+    }
+
+    function cancelCorrection(jira) {
+      document.getElementById(`fb-form-${CSS.escape(jira)}`).style.display = 'none';
+      document.getElementById(`fb-btn-${CSS.escape(jira)}`).style.display  = 'flex';
+    }
+
+    async function submitThumbsDown(jira, ai, reason, conf) {
+      const selEl  = document.getElementById(`fb-sel-${CSS.escape(jira)}`);
+      const corrected = selEl  ? selEl.value.trim()  : '';
+      if (!corrected) { selEl.classList.add('is-invalid');  selEl.focus();  return; }
+      selEl.classList.remove('is-invalid');
+
+      // Get root_cause_description from the row data (from rcajira_index_q2c)
+      const row  = tableRows.find(r => (r.jira_key || r.jira_number) === jira) || {};
+      const desc = row['root_cause_description'] || '';
+
+      try {
+        await axios.post('/rca_feedback', {
+          jira_key: jira, ai_suggested_root_cause: ai, confidence_score: conf,
+          reason, feedback_type: 'thumbs_down',
+          corrected_root_cause: corrected, root_cause_description: desc,
+          user_id: getCurrentUserId(), session_id: getSessionId(),
+        });
+        feedbackState[jira] = { type:'thumbs_down', corrected, submitted:true };
+        refreshFeedbackCell(jira);
+      } catch(err) {
+        alert('Failed to submit correction: ' + (err.response?.data?.error || err.message));
+      }
+    }
+
+    function refreshFeedbackCell(jira) {
+      const row = document.getElementById(`row-${CSS.escape(jira)}`);
+      if (!row) return;
+      const tds  = row.querySelectorAll('td');
+      const fbTd = tds[tds.length - 1];
+      if (!fbTd) return;
+      const r = tableRows.find(r => (r.jira_key || r.jira_number) === jira) || {};
+      fbTd.innerHTML = buildFeedbackCell(
+        jira,
+        r['AI_suggested_root_cause'] || '',
+        r['existing_root_cause']     || '',
+        r['root_cause_description']  || '',
+        r['reason']                  || '',
+        String(r['confidence_score'] || '')
+      );
+    }
+
+    /* ── Estimated time helper ──────────────────────────────────────── */
+    function estimatedTime(count) {
+      const secs = Math.ceil(count / 5) * 13;
+      if (secs < 60) return `~${secs} seconds`;
+      const mins = Math.floor(secs / 60);
+      const rem  = secs % 60;
+      return rem > 0 ? `~${mins} min ${rem} sec` : `~${mins} minute${mins > 1 ? 's' : ''}`;
+    }
+
+    function showPhase(main, count, est) {
+      const el = document.getElementById('phaseStatus');
+      el.style.display = (main || count || est) ? 'block' : 'none';
+      document.getElementById('phase-main').innerHTML  = main  || '';
+      document.getElementById('phase-count').innerHTML = count || '';
+      document.getElementById('phase-est').innerHTML   = est   || '';
+    }
+
+    /* ── Filter button ──────────────────────────────────────────────── */
+    document.getElementById('filterButton').addEventListener('click', async () => {
+      const btn = document.getElementById('filterButton');
+      const filters = {};
+      document.querySelectorAll('#filters select, #filters input').forEach(el => {
+        if (el.value) filters[el.id] = el.value;
+      });
+      btn.disabled = true;
+      btn.textContent = 'Processing…';
+      document.getElementById('tableBody').innerHTML    = '';
+      document.getElementById('tableHeaders').innerHTML = '';
+      document.getElementById('downloadButton').style.display = 'none';
+
+      /* ── Phase 1: count only (fast) ── */
+      showStatus('Retrieving records and generating AI root causes — please wait…', 'info');
+      showPhase('', '', '');
+      try {
+        const countResp = await axios.post('/filter_count', filters);
+        const recordCount = countResp.data.count || 0;
+        if (recordCount === 0) {
+          showStatus('No matching records found.', 'info');
+          btn.disabled = false;
+          btn.textContent = 'Filter Data';
+          return;
+        }
+        const est = estimatedTime(recordCount);
+        showPhase(
+          'Retrieving records and generating AI root causes — please wait…',
+          `<strong>${recordCount} records found</strong>`,
+          `Estimated processing time: <strong>${est}</strong>`
+        );
+        showStatus('', 'info');
+        document.getElementById('statusMessage').className = '';
+      } catch(_) {
+        /* filter_count failed — continue anyway */
+      }
+
+      /* ── Phase 2: full AI analysis ── */
+      try {
+        const resp = await axios.post('/filter_data', filters);
+        const payload = resp.data;
+        const data = Array.isArray(payload) ? payload : (payload.records || []);
+        showPhase('', '', '');
+        if (!data || data.length === 0) {
+          renderTable([]);
+          showStatus('No matching records found.', 'info');
+        } else {
+          renderTable(data);
+          showStatus(`${data.length} record(s) retrieved with AI root cause analysis.`, 'info');
+          document.getElementById('downloadButton').style.display = 'inline-block';
+        }
+      } catch(err) {
+        showPhase('', '', '');
+        renderTable([]);
+        showStatus(err.response?.data?.error || err.message || 'Request failed.', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Filter Data';
+      }
+    });
+
+    /* ── Download button ───────────────────────────────────────────── */
+    document.getElementById('downloadButton').addEventListener('click', async () => {
+      if (!tableRows || tableRows.length === 0) {
+        alert('No records to download.');
+        return;
+      }
+      const btn = document.getElementById('downloadButton');
+      btn.disabled = true;
+      btn.textContent = 'Generating…';
+
+      // Build records with feedback status
+      const records = tableRows.map(row => {
+        const jira = row['jira_key'] || row['jira_number'] || '';
+        const fb = feedbackState[jira] || {};
+        return {
+          jira_key: jira,
+          existing_root_cause: row['existing_root_cause'] || '',
+          AI_suggested_root_cause: row['AI_suggested_root_cause'] || '',
+          confidence_score: row['confidence_score'] || '',
+          reason: row['reason'] || '',
+          feedback_status: fb.submitted ? fb.type : '',
+          corrected_root_cause: fb.submitted && fb.type === 'thumbs_down' ? fb.corrected : '',
+        };
+      });
+
+      try {
+        const resp = await axios.post('/download_rca', { records }, { responseType: 'blob' });
+        const url = window.URL.createObjectURL(new Blob([resp.data]));
+        const link = document.createElement('a');
+        link.href = url;
+        link.setAttribute('download', 'RCA_Results.xlsx');
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.URL.revokeObjectURL(url);
+      } catch(err) {
+        alert('Download failed: ' + (err.message || 'Unknown error'));
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '⬇ Download Excel';
+      }
+    });
+
+    /* ── Boot ───────────────────────────────────────────────────────── */
+    (async () => { await Promise.all([fetchRootCauseLabels(), setupFilters()]); })();
+  </script>
+</body>
+
+</html>
